@@ -1,144 +1,138 @@
-import React, { useState, useEffect } from 'react';
-import { Typography, Row, Col, Card, Spin } from 'antd';
-import { AudioOutlined, CheckCircleOutlined, ClockCircleOutlined, FileTextOutlined, TeamOutlined } from '@ant-design/icons';
-import { getRecordingsWithMeta, getSentencesWithMeta, Recording, Sentence } from '@/services/features/recordingSlice';
+import React, { useEffect, useState } from 'react';
+import { Typography, Row, Col, Card, Spin, Select } from 'antd';
+import { FileTextOutlined, TeamOutlined } from '@ant-design/icons';
 import Sidebar from '@/components/Sidebar';
-import { useDispatch, useSelector } from 'react-redux';
-import { fetchUsers } from '@/services/features/userSlice';
-import { AppDispatch, RootState } from '@/services/store/store';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell, PieLabelRenderProps } from 'recharts';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  PieLabelRenderProps
+} from 'recharts';
+import axiosInstance from '@/services/constant/axiosInstance';
 
 const { Title, Text } = Typography;
 
+type CreatedByFilter = 'all' | 'admin' | 'user';
+
+interface SentenceCreatorStats {
+  total: number;
+  adminCreated: number;
+  userCreated: number;
+}
+
+interface SentencesResponse {
+  count: number;
+  totalCount: number;
+  adminCreatedCount?: number;
+  userCreatedCount?: number;
+  creatorStats?: SentenceCreatorStats;
+}
+
+const filterOptions: Array<{ label: string; value: CreatedByFilter }> = [
+  { label: 'Tất cả', value: 'all' },
+  { label: 'Admin tạo', value: 'admin' },
+  { label: 'User tạo', value: 'user' }
+];
+
+const formatNumber = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
+
+const toNumber = (value: unknown) => {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? numericValue : 0;
+};
+
 const Dashboard: React.FC = () => {
-  const dispatch = useDispatch<AppDispatch>();
-  const [recordings, setRecordings] = useState<Recording[]>([]);
-  const [sentences, setSentences] = useState<Sentence[]>([]);
   const [loading, setLoading] = useState(true);
-  const [totalSentencesCount, setTotalSentencesCount] = useState(0);
-  const [totalRecordingsCount, setTotalRecordingsCount] = useState(0);
-  const [approvedCountFromApi, setApprovedCountFromApi] = useState<number | null>(null);
-  const [approvedDurationSecondsFromApi, setApprovedDurationSecondsFromApi] = useState<number | null>(null);
-  const [approvedDurationHoursFromApi, setApprovedDurationHoursFromApi] = useState<number | null>(null);
-  const usersTotalContributedSentences = useSelector(
-    (state: RootState) => state.user.usersTotalContributedSentences
-  );
+  const [createdByFilter, setCreatedByFilter] = useState<CreatedByFilter>('all');
+  const [sentenceStats, setSentenceStats] = useState<SentencesResponse | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const [recordingsRes, sentencesRes] = await Promise.all([
-          getRecordingsWithMeta({ page: 1, limit: 20 }),
-          getSentencesWithMeta({ page: 1, limit: 20 })
-        ]);
-        setRecordings(recordingsRes.data);
-        setSentences(sentencesRes.data);
-        setTotalSentencesCount(sentencesRes.totalCount ?? sentencesRes.data.length);
-        setTotalRecordingsCount(recordingsRes.totalCount ?? recordingsRes.data.length);
-        if (typeof (recordingsRes as any).approvedCount === 'number') {
-          setApprovedCountFromApi((recordingsRes as any).approvedCount);
-        }
-        if (typeof (recordingsRes as any).approvedDurationSeconds === 'number') {
-          setApprovedDurationSecondsFromApi((recordingsRes as any).approvedDurationSeconds);
-        }
-        if (typeof (recordingsRes as any).approvedDurationHours === 'number') {
-          setApprovedDurationHoursFromApi((recordingsRes as any).approvedDurationHours);
-        }
+        const response = await axiosInstance.get<SentencesResponse>('sentences', {
+          params: {
+            page: 1,
+            limit: 1,
+            createdByType: createdByFilter
+          }
+        });
 
-        // totalContributedSentences sẽ được lấy từ usersTotalContributedSentences (Redux)
+        setSentenceStats(response.data);
       } catch (error) {
-        console.error('Failed to fetch data:', error);
+        console.error('Failed to fetch sentence stats:', error);
       } finally {
         setLoading(false);
       }
     };
 
     fetchData();
-    dispatch(fetchUsers());
-  }, [dispatch]);
+  }, [createdByFilter]);
 
-  // Tính toán các thống kê
-  const totalSentences = totalSentencesCount || sentences.length; // Tổng số câu (text)
-  const totalRecorded = totalRecordingsCount || recordings.length; // Tổng số bản ghi âm
-  const totalNotRecorded = totalSentences - totalRecorded; // Tổng số câu chưa ghi âm
-  const totalApproved =
-    approvedCountFromApi !== null
-      ? approvedCountFromApi
-      : recordings.filter((r) => r.IsApproved === 1 || r.IsApproved === true).length; // Đã duyệt
+  const creatorStats: SentenceCreatorStats = sentenceStats?.creatorStats ?? {
+    total: sentenceStats?.totalCount ?? 0,
+    adminCreated: sentenceStats?.adminCreatedCount ?? 0,
+    userCreated: sentenceStats?.userCreatedCount ?? 0
+  };
 
-  // Tổng thời lượng (giây) và giờ của các câu đã duyệt
-  const totalDurationSeconds =
-    approvedDurationSecondsFromApi !== null
-      ? approvedDurationSecondsFromApi
-      : recordings.reduce(
-          (
-            sum: number,
-            r: Recording & {
-              duration?: number;
-              Duration?: number;
-              TotalRecordingDuration?: number;
-              totalDurationSeconds?: number;
-            }
-          ) => {
-            return sum + (r.duration || r.Duration || r.TotalRecordingDuration || r.totalDurationSeconds || 0);
-          },
-          0
-        );
+  const filteredTotal = sentenceStats?.totalCount ?? 0;
+  const adminCreatedPercent = creatorStats.total > 0 ? (creatorStats.adminCreated / creatorStats.total) * 100 : 0;
+  const userCreatedPercent = creatorStats.total > 0 ? (creatorStats.userCreated / creatorStats.total) * 100 : 0;
+  const filteredPercent = creatorStats.total > 0 ? (filteredTotal / creatorStats.total) * 100 : 0;
 
-  const totalDurationHours =
-    approvedDurationHoursFromApi !== null
-      ? approvedDurationHoursFromApi
-      : totalDurationSeconds / 3600;
+  const filteredTotalLabel =
+    createdByFilter === 'admin'
+      ? 'Đang lọc Admin tạo'
+      : createdByFilter === 'user'
+        ? 'Đang lọc User tạo'
+        : 'Tổng câu bảng sentence';
 
-  // Tổng câu đóng góp (từ /api/users meta)
-  const totalContributedSentences = usersTotalContributedSentences || 0;
-
-  // Dữ liệu cho biểu đồ cột
   const barChartData = [
     {
-      name: 'Đã ghi âm',
-      value: totalRecorded,
-      fill: '#10b981'
+      name: 'Admin tạo',
+      value: createdByFilter === 'user' ? 0 : creatorStats.adminCreated,
+      fill: '#059669'
     },
     {
-      name: 'Chưa ghi âm',
-      value: totalNotRecorded,
-      fill: '#f59e0b'
-    },
-    {
-      name: 'Đã duyệt',
-      value: totalApproved,
-      fill: '#8b5cf6'
-    },
-    {
-      name: 'Đóng góp',
-      value: totalContributedSentences,
-      fill: '#ec4899'
+      name: 'User tạo',
+      value: createdByFilter === 'admin' ? 0 : creatorStats.userCreated,
+      fill: '#db2777'
     }
   ];
 
-  // Dữ liệu cho biểu đồ tròn
-  const pieChartData = [
-    { name: 'Đã ghi âm', value: totalRecorded, color: '#10b981' },
-    { name: 'Chưa ghi âm', value: totalNotRecorded, color: '#f59e0b' },
-    { name: 'Đã duyệt', value: totalApproved, color: '#8b5cf6' }
-  ];
+  const pieChartData = barChartData.map((item) => ({
+    name: item.name,
+    value: item.value,
+    color: item.fill
+  }));
 
-  const COLORS = ['#10b981', '#f59e0b', '#8b5cf6'];
+  const COLORS = ['#059669', '#db2777'];
 
   const renderCustomLabel = (props: PieLabelRenderProps) => {
-    const { cx, cy, midAngle = 0, innerRadius = 0, outerRadius = 0, percent = 0 } = props;
+    const cx = toNumber(props.cx);
+    const cy = toNumber(props.cy);
+    const midAngle = toNumber(props.midAngle);
+    const innerRadius = toNumber(props.innerRadius);
+    const outerRadius = toNumber(props.outerRadius);
+    const percent = toNumber(props.percent);
     const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
-    const x = (cx || 0) + radius * Math.cos(-midAngle * Math.PI / 180);
-    const y = (cy || 0) + radius * Math.sin(-midAngle * Math.PI / 180);
+    const x = cx + radius * Math.cos(-midAngle * Math.PI / 180);
+    const y = cy + radius * Math.sin(-midAngle * Math.PI / 180);
 
     return (
-      <text 
-        x={x} 
-        y={y} 
-        fill="white" 
-        textAnchor={x > cx ? 'start' : 'end'} 
+      <text
+        x={x}
+        y={y}
+        fill="white"
+        textAnchor={x > cx ? 'start' : 'end'}
         dominantBaseline="central"
         className="font-bold"
       >
@@ -152,12 +146,11 @@ const Dashboard: React.FC = () => {
       <Sidebar />
       <div className="flex-1 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 py-8 px-4 md:px-8">
         <div className="max-w-7xl mx-auto space-y-6">
-          {/* Header */}
           <div className="space-y-2">
             <Title
               level={1}
               className="!mb-0 !text-3xl md:!text-4xl !font-bold !text-blue-600"
-              style={{ letterSpacing: '-0.02em' }}
+              style={{ letterSpacing: 0 }}
             >
               Dashboard
             </Title>
@@ -170,105 +163,67 @@ const Dashboard: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Statistics Grid - 5 cột gọn gàng */}
-              <Row gutter={[12, 12]} className="mb-4">
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="bg-white rounded-xl p-4 shadow-sm border border-blue-100 hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Tổng câu</Text>
-                        <Text className="text-2xl font-bold text-blue-600">{totalSentences}</Text>
-                      </div>
-                      <div className="w-12 h-12 rounded-lg bg-blue-100 flex items-center justify-center">
-                        <FileTextOutlined className="text-xl text-blue-600" />
-                      </div>
+              <Card
+                title={
+                  <div className="flex items-center gap-2">
+                    <FileTextOutlined className="text-blue-600" />
+                    <span className="font-semibold">Thống kê bảng sentence theo người tạo</span>
+                  </div>
+                }
+                extra={
+                  <Select<CreatedByFilter>
+                    value={createdByFilter}
+                    onChange={setCreatedByFilter}
+                    options={filterOptions}
+                    style={{ width: 160 }}
+                  />
+                }
+                className="shadow-sm rounded-xl border-gray-100"
+                styles={{ body: { padding: '16px' } }}
+              >
+                <Row gutter={[12, 12]} className="mb-4">
+                  <Col xs={24} md={8}>
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
+                      <Text className="text-xs text-gray-500 font-medium block mb-1">{filteredTotalLabel}</Text>
+                      <Text className="text-2xl font-bold text-blue-600">{formatNumber(filteredTotal)}</Text>
+                      <Text className="block text-xs text-gray-500 mt-1">{filteredPercent.toFixed(1)}%</Text>
+                    </div>
+                  </Col>
+                  <Col xs={24} md={8}>
+                    <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-4">
+                      <Text className="text-xs text-gray-500 font-medium block mb-1">Admin tạo</Text>
+                      <Text className="text-2xl font-bold text-emerald-600">{formatNumber(creatorStats.adminCreated)}</Text>
+                      <Text className="block text-xs text-gray-500 mt-1">{adminCreatedPercent.toFixed(1)}%</Text>
+                    </div>
+                  </Col>
+                  <Col xs={24} md={8}>
+                    <div className="rounded-lg border border-pink-100 bg-pink-50 p-4">
+                      <Text className="text-xs text-gray-500 font-medium block mb-1">User tạo</Text>
+                      <Text className="text-2xl font-bold text-pink-600">{formatNumber(creatorStats.userCreated)}</Text>
+                      <Text className="block text-xs text-gray-500 mt-1">{userCreatedPercent.toFixed(1)}%</Text>
+                    </div>
+                  </Col>
+                </Row>
+
+                <div className="overflow-x-auto">
+                  <div className="min-w-[640px]">
+                    <div className="grid grid-cols-4 gap-3 border-b border-gray-100 pb-2 text-xs font-semibold text-gray-500">
+                      <span>Bảng dữ liệu</span>
+                      <span className="text-right">Tổng câu</span>
+                      <span className="text-right">Admin tạo</span>
+                      <span className="text-right">User tạo</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-3 py-3 text-sm">
+                      <span className="font-medium text-gray-700">sentence</span>
+                      <span className="text-right font-semibold text-blue-600">{formatNumber(creatorStats.total)}</span>
+                      <span className="text-right font-semibold text-emerald-600">{formatNumber(creatorStats.adminCreated)}</span>
+                      <span className="text-right font-semibold text-pink-600">{formatNumber(creatorStats.userCreated)}</span>
                     </div>
                   </div>
-                </Col>
+                </div>
+              </Card>
 
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="bg-white rounded-xl p-4 shadow-sm border border-green-100 hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Đã ghi âm</Text>
-                        <Text className="text-2xl font-bold text-green-600">{totalRecorded}</Text>
-                      </div>
-                      <div className="w-12 h-12 rounded-lg bg-green-100 flex items-center justify-center">
-                        <AudioOutlined className="text-xl text-green-600" />
-                      </div>
-                    </div>
-                  </div>
-                </Col>
-
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="bg-white rounded-xl p-4 shadow-sm border border-amber-100 hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Chưa ghi âm</Text>
-                        <Text className="text-2xl font-bold text-amber-600">{totalNotRecorded}</Text>
-                      </div>
-                      <div className="w-12 h-12 rounded-lg bg-amber-100 flex items-center justify-center">
-                        <ClockCircleOutlined className="text-xl text-amber-600" />
-                      </div>
-                    </div>
-                  </div>
-                </Col>
-
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="bg-white rounded-xl p-4 shadow-sm border border-purple-100 hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Đã duyệt</Text>
-                        <Text className="text-2xl font-bold text-purple-600">{totalApproved}</Text>
-                      </div>
-                      <div className="w-12 h-12 rounded-lg bg-purple-100 flex items-center justify-center">
-                        <CheckCircleOutlined className="text-xl text-purple-600" />
-                      </div>
-                    </div>
-                  </div>
-                </Col>
-
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="bg-white rounded-xl p-4 shadow-sm border border-pink-100 hover:shadow-md transition-shadow">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Câu đóng góp</Text>
-                        <Text className="text-2xl font-bold text-pink-600">{totalContributedSentences}</Text>
-                      </div>
-                      <div className="w-12 h-12 rounded-lg bg-pink-100 flex items-center justify-center">
-                        <TeamOutlined className="text-xl text-pink-600" />
-                      </div>
-                    </div>
-                  </div>
-                </Col>
-                <Col xs={12} sm={12} md={4} lg={4}>
-                  <div className="space-y-3">
-                    <div className="bg-white rounded-xl p-3 shadow-sm border border-indigo-100 hover:shadow-md transition-shadow flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Tổng thời gian (s)</Text>
-                        <Text className="text-xl font-bold text-indigo-700">{totalDurationSeconds.toFixed ? totalDurationSeconds.toFixed(0) : totalDurationSeconds}s</Text>
-                      </div>
-                      <div className="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center">
-                        <ClockCircleOutlined className="text-lg text-indigo-600" />
-                      </div>
-                    </div>
-
-                    <div className="bg-white rounded-xl p-3 shadow-sm border border-indigo-50 hover:shadow-md transition-shadow flex items-center justify-between">
-                      <div>
-                        <Text className="text-xs text-gray-500 font-medium block mb-1">Tổng thời gian (h)</Text>
-                        <Text className="text-xl font-bold text-gray-800">{totalDurationHours.toFixed(2)}h</Text>
-                      </div>
-                      <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center">
-                        <ClockCircleOutlined className="text-lg text-gray-700" />
-                      </div>
-                    </div>
-                  </div>
-                </Col>
-              </Row>
-
-              {/* Charts Section */}
               <Row gutter={[16, 16]}>
-                {/* Bar Chart */}
                 <Col xs={24} lg={12}>
                   <Card
                     title={
@@ -278,17 +233,17 @@ const Dashboard: React.FC = () => {
                       </div>
                     }
                     className="shadow-sm rounded-xl border-gray-100"
-                    bodyStyle={{ padding: '12px' }}
+                    styles={{ body: { padding: '12px' } }}
                   >
                     <ResponsiveContainer width="100%" height={380}>
                       <BarChart data={barChartData} margin={{ top: 20, right: 30, left: 0, bottom: 20 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
                         <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                         <YAxis tick={{ fontSize: 12 }} />
-                        <Tooltip />
+                        <Tooltip formatter={(value) => formatNumber(Number(value))} />
                         <Bar dataKey="value" name="Số lượng" radius={[8, 8, 0, 0]}>
                           {barChartData.map((entry, index) => (
-                            <Cell key={`cell-${index}`} fill={entry.fill} />
+                            <Cell key={`bar-${entry.name}`} fill={COLORS[index % COLORS.length]} />
                           ))}
                         </Bar>
                       </BarChart>
@@ -296,17 +251,16 @@ const Dashboard: React.FC = () => {
                   </Card>
                 </Col>
 
-                {/* Pie Chart */}
                 <Col xs={24} lg={12}>
                   <Card
                     title={
                       <div className="flex items-center gap-2">
-                        <AudioOutlined className="text-green-600" />
+                        <TeamOutlined className="text-green-600" />
                         <span className="font-semibold">Biểu đồ phân bổ</span>
                       </div>
                     }
                     className="shadow-sm rounded-xl border-gray-100"
-                    bodyStyle={{ padding: '12px' }}
+                    styles={{ body: { padding: '12px' } }}
                   >
                     <ResponsiveContainer width="100%" height={380}>
                       <PieChart>
@@ -317,14 +271,13 @@ const Dashboard: React.FC = () => {
                           labelLine={false}
                           label={renderCustomLabel}
                           outerRadius={110}
-                          fill="#8884d8"
                           dataKey="value"
                         >
-                          {pieChartData.map((_, index) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                          {pieChartData.map((entry, index) => (
+                            <Cell key={`pie-${entry.name}`} fill={entry.color || COLORS[index % COLORS.length]} />
                           ))}
                         </Pie>
-                        <Tooltip />
+                        <Tooltip formatter={(value) => formatNumber(Number(value))} />
                         <Legend wrapperStyle={{ paddingTop: '20px' }} />
                       </PieChart>
                     </ResponsiveContainer>
@@ -332,28 +285,29 @@ const Dashboard: React.FC = () => {
                 </Col>
               </Row>
 
-              {/* Summary Card */}
               <Card className="shadow-sm rounded-xl border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50">
                 <Row gutter={[24, 24]}>
                   <Col xs={24} md={12}>
-                    <div>
-                      <Title level={4} className="!text-blue-600 !mb-2">📊 Hệ thống quản lý dữ liệu giọng nói</Title>
-                      <Text className="text-gray-600 text-sm block mb-4">
-                        Theo dõi toàn bộ quy trình thu thập, xử lý và duyệt dữ liệu giọng nói từ cộng đồng
-                      </Text>
-                      <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Câu cần ghi âm:</span>
-                          <span className="font-semibold text-gray-900">{totalNotRecorded} ({totalNotRecorded > 0 ? ((totalNotRecorded / totalSentences) * 100).toFixed(1) : 0}%)</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Tỉ lệ hoàn thành:</span>
-                          <span className="font-semibold text-green-600">{totalSentences > 0 ? ((totalRecorded / totalSentences) * 100).toFixed(1) : 0}%</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Tỉ lệ duyệt:</span>
-                          <span className="font-semibold text-blue-600">{totalRecorded > 0 ? ((totalApproved / totalRecorded) * 100).toFixed(1) : 0}%</span>
-                        </div>
+                    <Title level={4} className="!text-blue-600 !mb-2">Thống kê dữ liệu câu</Title>
+                    <Text className="text-gray-600 text-sm block mb-4">
+                      Theo dõi tổng số câu trong bảng sentence và phân loại theo người tạo.
+                    </Text>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Admin tạo:</span>
+                        <span className="font-semibold text-emerald-600">
+                          {formatNumber(creatorStats.adminCreated)} ({adminCreatedPercent.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">User tạo:</span>
+                        <span className="font-semibold text-pink-600">
+                          {formatNumber(creatorStats.userCreated)} ({userCreatedPercent.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Đang lọc:</span>
+                        <span className="font-semibold text-blue-600">{formatNumber(filteredTotal)}</span>
                       </div>
                     </div>
                   </Col>
@@ -362,19 +316,19 @@ const Dashboard: React.FC = () => {
                     <div className="grid grid-cols-2 gap-3">
                       <div className="p-3 bg-white rounded-lg border border-blue-200">
                         <div className="text-xs text-gray-500 mb-1">Tổng câu</div>
-                        <div className="text-xl font-bold text-blue-600">{totalSentences}</div>
+                        <div className="text-xl font-bold text-blue-600">{formatNumber(creatorStats.total)}</div>
                       </div>
                       <div className="p-3 bg-white rounded-lg border border-green-200">
-                        <div className="text-xs text-gray-500 mb-1">Đã ghi âm</div>
-                        <div className="text-xl font-bold text-green-600">{totalRecorded}</div>
+                        <div className="text-xs text-gray-500 mb-1">Admin tạo</div>
+                        <div className="text-xl font-bold text-green-600">{formatNumber(creatorStats.adminCreated)}</div>
                       </div>
-                      <div className="p-3 bg-white rounded-lg border border-amber-200">
-                        <div className="text-xs text-gray-500 mb-1">Chưa ghi âm</div>
-                        <div className="text-xl font-bold text-amber-600">{totalNotRecorded}</div>
+                      <div className="p-3 bg-white rounded-lg border border-pink-200">
+                        <div className="text-xs text-gray-500 mb-1">User tạo</div>
+                        <div className="text-xl font-bold text-pink-600">{formatNumber(creatorStats.userCreated)}</div>
                       </div>
                       <div className="p-3 bg-white rounded-lg border border-purple-200">
-                        <div className="text-xs text-gray-500 mb-1">Đã duyệt</div>
-                        <div className="text-xl font-bold text-purple-600">{totalApproved}</div>
+                        <div className="text-xs text-gray-500 mb-1">Đang lọc</div>
+                        <div className="text-xl font-bold text-purple-600">{formatNumber(filteredTotal)}</div>
                       </div>
                     </div>
                   </Col>

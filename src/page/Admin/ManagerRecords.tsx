@@ -2,7 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { Typography, Table, Button, Space, Spin, Empty, Row, Col, Tag, Select, Input, message, Popconfirm, Modal, Form } from 'antd';
 import { AudioOutlined, CheckCircleOutlined, PlayCircleOutlined, CloseCircleOutlined, ClockCircleOutlined, DownloadOutlined, SearchOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import Sidebar from '@/components/Sidebar';
-import { getRecordingsWithMeta, approveRecording, rejectRecording, deleteRecording, updateSentence, downloadSentences, Recording } from '@/services/features/recordingSlice';
+import {
+  getRecordingsTableWithMeta,
+  approveRecordingTableItem,
+  rejectRecordingTableItem,
+  deleteRecordingTableItem,
+  updateRecordingTableSentence,
+  downloadSentences,
+  Recording
+} from '@/services/features/recordingSlice';
 import axiosInstance from '@/services/constant/axiosInstance';
 
 const { Title, Text } = Typography;
@@ -44,7 +52,7 @@ const ManagerRecords: React.FC = () => {
   const fetchRecordings = async (pageParam: number, limitParam: number, status?: number | null, email?: string) => {
     setLoadingRecordings(true);
     try {
-      const res = await getRecordingsWithMeta({
+      const res = await getRecordingsTableWithMeta({
         page: pageParam,
         limit: limitParam,
         isApproved: status !== null && status !== undefined ? status : undefined,
@@ -86,7 +94,7 @@ const ManagerRecords: React.FC = () => {
 
   const handleApproveRecording = async (recordingId: string) => {
     try {
-      await approveRecording(recordingId);
+      await approveRecordingTableItem(recordingId);
       fetchRecordings(page, pageSize, recordingStatusFilter, emailSearch);
     } catch (error) {
       console.error('Failed to approve recording:', error);
@@ -95,7 +103,7 @@ const ManagerRecords: React.FC = () => {
 
   const handleRejectRecording = async (recordingId: string) => {
     try {
-      await rejectRecording(recordingId);
+      await rejectRecordingTableItem(recordingId);
       fetchRecordings(page, pageSize, recordingStatusFilter, emailSearch);
     } catch (error) {
       console.error('Failed to reject recording:', error);
@@ -104,7 +112,7 @@ const ManagerRecords: React.FC = () => {
 
   const handleDeleteRecording = async (recordingId: string) => {
     try {
-      await deleteRecording(recordingId);
+      await deleteRecordingTableItem(recordingId);
       message.success('Recording và sentence đã được xóa thành công');
       fetchRecordings(page, pageSize, recordingStatusFilter, emailSearch);
     } catch (error) {
@@ -124,7 +132,7 @@ const ManagerRecords: React.FC = () => {
     try {
       const values = await form.validateFields();
       if (editingSentenceId) {
-        await updateSentence(editingSentenceId, values.content);
+        await updateRecordingTableSentence(editingSentenceId, values.content);
         message.success('Cập nhật câu thành công');
         setIsEditModalVisible(false);
         form.resetFields();

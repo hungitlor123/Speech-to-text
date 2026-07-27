@@ -204,6 +204,58 @@ export const getRecordingsWithMeta = async (
   }
 };
 
+export const getRecordingsTableWithMeta = async (
+  params?: PaginatedParams
+): Promise<PaginatedResponse<Recording>> => {
+  try {
+    const requestParams: any = {
+      page: params?.page,
+      limit: params?.limit,
+    };
+
+    if (params?.isApproved !== null && params?.isApproved !== undefined) {
+      requestParams.isApproved = params.isApproved;
+    }
+
+    if (params?.email && params.email.trim() !== '') {
+      requestParams.email = params.email.trim();
+    }
+
+    const response = await axiosInstance.get("recordings", {
+      params: requestParams,
+    });
+    const data = response.data;
+
+    if (data && Array.isArray(data.data)) {
+      return {
+        count: data.count ?? data.data.length,
+        totalCount: data.totalCount ?? data.count ?? data.data.length,
+        totalPages: data.totalPages ?? 1,
+        currentPage: data.currentPage ?? params?.page ?? 1,
+        data: data.data,
+        ...data,
+      };
+    }
+
+    return {
+      count: 0,
+      totalCount: 0,
+      totalPages: 0,
+      currentPage: params?.page ?? 1,
+      data: [],
+    };
+  } catch (error: any) {
+    console.error("Error fetching recordings table with meta:", error);
+    return {
+      count: 0,
+      totalCount: 0,
+      totalPages: 0,
+      currentPage: params?.page ?? 1,
+      data: [],
+    };
+  }
+};
+
 export const getRecordingsByPersonId = async (
   personId: string
 ): Promise<Recording[]> => {
@@ -324,6 +376,21 @@ export const updateSentence = async (
   }
 };
 
+export const updateRecordingTableSentence = async (
+  sentenceId: string,
+  content: string
+): Promise<Sentence> => {
+  try {
+    const response = await axiosInstance.put<Sentence>(
+      `sentences/${sentenceId}`,
+      { content }
+    );
+    return response.data;
+  } catch (error: any) {
+    throw error.response?.data || { message: "Update sentence failed" };
+  }
+};
+
 export const deleteSentence = async (sentenceId: string): Promise<void> => {
   try {
     await axiosInstance.delete(`sentences-new-user/${sentenceId}`);
@@ -371,6 +438,19 @@ export const approveRecording = async (
   }
 };
 
+export const approveRecordingTableItem = async (
+  recordingId: string
+): Promise<Recording> => {
+  try {
+    const response = await axiosInstance.patch<Recording>(
+      `recordings/${recordingId}/approve`
+    );
+    return response.data;
+  } catch (error: any) {
+    throw error.response?.data || { message: "Approve recording failed" };
+  }
+};
+
 export const rejectRecording = async (
   recordingId: string
 ): Promise<Recording> => {
@@ -384,10 +464,31 @@ export const rejectRecording = async (
   }
 };
 
+export const rejectRecordingTableItem = async (
+  recordingId: string
+): Promise<Recording> => {
+  try {
+    const response = await axiosInstance.patch<Recording>(
+      `recordings/${recordingId}/reject`
+    );
+    return response.data;
+  } catch (error: any) {
+    throw error.response?.data || { message: "Reject recording failed" };
+  }
+};
+
 // Delete Recording
 export const deleteRecording = async (recordingId: string): Promise<void> => {
   try {
     await axiosInstance.delete(`recordings-new-user/${recordingId}`);
+  } catch (error: any) {
+    throw error.response?.data || { message: "Delete recording failed" };
+  }
+};
+
+export const deleteRecordingTableItem = async (recordingId: string): Promise<void> => {
+  try {
+    await axiosInstance.delete(`recordings/${recordingId}`);
   } catch (error: any) {
     throw error.response?.data || { message: "Delete recording failed" };
   }
